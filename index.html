@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>تجربة الرابط</title>
+  <style>
+    html, body { margin: 0; height: 100%; font-family: sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { padding: 8px 12px; background: #eef; font-size: 14px; }
+    iframe { flex: 1; width: 100%; border: 0; }
+    #setup { padding: 16px; }
+    input { width: 100%; box-sizing: border-box; font-size: 16px; direction: ltr; }
+    button { font-size: 16px; margin-top: 8px; }
+    #link { direction: ltr; word-break: break-all; display: block; }
+  </style>
+</head>
+<body>
+  <header id="bar"></header>
+  <main id="setup" hidden>
+    <p>الصق عنوان تطبيق التجربة (ينتهي بـ ‎/exec):</p>
+    <input id="url" type="url">
+    <button id="make">أنشئ رابط التجربة</button>
+    <p><a id="link"></a></p>
+  </main>
+  <script>
+    // The address travels after "#", so it never reaches the server that hosts this page.
+    var ID = /^[A-Za-z0-9_-]{20,200}$/;
+    var id = new URLSearchParams(location.hash.slice(1)).get('s') || '';
+    var bar = document.getElementById('bar');
+
+    if (ID.test(id)) {
+      var direct = 'https://script.google.com/macros/s/' + id + '/exec';
+      var supported = 'credentialless' in HTMLIFrameElement.prototype;
+      var a = document.createElement('a');
+      a.href = direct;
+      a.target = '_blank';
+      a.rel = 'noreferrer';
+      a.textContent = 'الرابط المباشر';
+      bar.append(supported ? 'المتصفح يدعم الطريقة. ' : 'المتصفح لا يدعم الطريقة. ', a);
+      if (supported) {
+        var frame = document.createElement('iframe');
+        frame.credentialless = true; // must be set before src
+        frame.src = direct;
+        document.body.appendChild(frame);
+      }
+    } else {
+      bar.textContent = 'إعداد التجربة';
+      document.getElementById('setup').hidden = false;
+      document.getElementById('make').onclick = function () {
+        var m = document.getElementById('url').value.trim().match(/\/macros\/s\/([A-Za-z0-9_-]{20,200})\/exec$/);
+        var link = document.getElementById('link');
+        if (!m) { link.removeAttribute('href'); link.textContent = 'العنوان غير صحيح'; return; }
+        link.href = location.pathname + '#s=' + m[1];
+        link.textContent = link.href;
+        link.onclick = function () { setTimeout(function () { location.reload(); }, 0); };
+      };
+    }
+  </script>
+</body>
+</html>
