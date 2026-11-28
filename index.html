@@ -1,63 +1,99 @@
 <!doctype html>
+<!-- The evaluation link page (ADR 0076): one static page on the user's GitHub Pages for every link.
+     It opens the Apps Script page inside a credentialless frame, so Google never sees the Google
+     accounts of the phone (several accounts turn /macros/s/ into /macros/u/1/ and fail with
+     «Sorry, unable to open the file»). No data lives here: the script address and the private
+     token travel after «#», which the browser never sends to GitHub. When the browser has no
+     credentialless frames, or the page does not say it opened, it goes to the direct link. -->
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex">
-  <title>تجربة الرابط</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>التقييم الشهري للمشرفين</title>
   <style>
-    html, body { margin: 0; height: 100%; font-family: sans-serif; }
-    body { display: flex; flex-direction: column; }
-    header { padding: 8px 12px; background: #eef; font-size: 14px; }
-    iframe { flex: 1; width: 100%; border: 0; }
-    #setup { padding: 16px; }
-    input { width: 100%; box-sizing: border-box; font-size: 16px; direction: ltr; }
-    button { font-size: 16px; margin-top: 8px; }
-    #link { direction: ltr; word-break: break-all; display: block; }
+    html, body { margin: 0; height: 100%; background: #f3f4f7; color: #172033;
+      font-family: 'Segoe UI', Tahoma, sans-serif; }
+    iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+    #wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; text-align: center; padding: 24px; font-size: 16px;
+      background: #f3f4f7; }
+    #wait.gone { display: none; }
+    #wait a { color: #a10a24; font-size: 14px; }
+    .ring { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #e2e5eb;
+      border-top-color: #cd0e2e; animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
   </style>
 </head>
 <body>
-  <header id="bar"></header>
-  <main id="setup" hidden>
-    <p>الصق عنوان تطبيق التجربة (ينتهي بـ ‎/exec):</p>
-    <input id="url" type="url">
-    <button id="make">أنشئ رابط التجربة</button>
-    <p><a id="link"></a></p>
-  </main>
+  <div id="wait" role="status">
+    <div class="ring" aria-hidden="true"></div>
+    <p id="msg">جارٍ فتح صفحة التقييم…</p>
+    <p id="bad" hidden>الرابط غير مكتمل. افتح الرابط كما وصلك في رسالة البريد.</p>
+    <a id="direct" hidden>إذا لم تظهر الصفحة، اضغط هنا لفتحها مباشرة</a>
+  </div>
   <script>
-    // The address travels after "#", so it never reaches the server that hosts this page.
-    var ID = /^[A-Za-z0-9_-]{20,200}$/;
-    var id = new URLSearchParams(location.hash.slice(1)).get('s') || '';
-    var bar = document.getElementById('bar');
+    /* Pure helpers (tested in tools/fake-eval-google/test.mjs). */
+    var LINK = {
+      ID: /^[A-Za-z0-9_-]{20,200}$/,
+      DOMAIN: /^[A-Za-z0-9.-]{1,100}$/,
+      TOKEN: /^[A-Za-z0-9_-]{16,100}$/,
+      /** The direct Apps Script link of «#s=<id>&t=<token>[&d=<domain>]», or null. */
+      direct: function (hash) {
+        var q = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+        var s = q.get('s') || '', t = q.get('t') || '', d = q.get('d');
+        if (!LINK.ID.test(s) || !LINK.TOKEN.test(t)) return null;
+        if (d !== null && !LINK.DOMAIN.test(d)) return null;
+        var base = d ? 'https://script.google.com/a/macros/' + d : 'https://script.google.com/macros';
+        return base + '/s/' + s + '/exec?t=' + t;
+      },
+      /** A message from the evaluation page itself (its frames live on googleusercontent.com). */
+      ready: function (origin, data) {
+        // e.g. https://n-<hash>-0lu-script.googleusercontent.com
+        return /^https:\/\/[A-Za-z0-9-]+-script\.googleusercontent\.com$/.test(String(origin)) &&
+          !!data && data.hub_eval === 'ready';
+      },
+    };
 
-    if (ID.test(id)) {
-      var direct = 'https://script.google.com/macros/s/' + id + '/exec';
-      var supported = 'credentialless' in HTMLIFrameElement.prototype;
-      var a = document.createElement('a');
-      a.href = direct;
-      a.target = '_blank';
-      a.rel = 'noreferrer';
-      a.textContent = 'الرابط المباشر';
-      bar.append(supported ? 'المتصفح يدعم الطريقة. ' : 'المتصفح لا يدعم الطريقة. ', a);
-      if (supported) {
-        var frame = document.createElement('iframe');
-        frame.credentialless = true; // must be set before src
-        frame.src = direct;
-        document.body.appendChild(frame);
+    (function () {
+      if (typeof document === 'undefined' || !document.getElementById('wait')) return;
+      var go = LINK.direct(location.hash);
+      var wait = document.getElementById('wait');
+      if (!go) {
+        document.getElementById('msg').hidden = true;
+        document.getElementById('bad').hidden = false;
+        wait.querySelector('.ring').hidden = true;
+        return;
       }
-    } else {
-      bar.textContent = 'إعداد التجربة';
-      document.getElementById('setup').hidden = false;
-      document.getElementById('make').onclick = function () {
-        var m = document.getElementById('url').value.trim().match(/\/macros\/s\/([A-Za-z0-9_-]{20,200})\/exec$/);
-        var link = document.getElementById('link');
-        if (!m) { link.removeAttribute('href'); link.textContent = 'العنوان غير صحيح'; return; }
-        link.href = location.pathname + '#s=' + m[1];
-        link.textContent = link.href;
-        link.onclick = function () { setTimeout(function () { location.reload(); }, 0); };
-      };
-    }
+      var a = document.getElementById('direct');
+      a.href = go;
+      a.hidden = false;
+      var leave = function () { location.replace(go); };
+      if (!('credentialless' in HTMLIFrameElement.prototype)) return leave();
+
+      var opened = false;
+      var timers = [];
+      window.addEventListener('message', function (e) {
+        if (opened || !LINK.ready(e.origin, e.data)) return;
+        opened = true;
+        timers.forEach(clearTimeout);
+        wait.className = 'gone';
+      });
+      var frame = document.createElement('iframe');
+      frame.credentialless = true; // before src: Google gets no cookie of this phone
+      frame.referrerPolicy = 'no-referrer';
+      frame.title = document.title;
+      frame.allow = 'clipboard-write';
+      frame.addEventListener('load', function () {
+        // the outer Google page is in; its inner page says «ready» a few seconds later
+        if (!opened) timers.push(setTimeout(function () { if (!opened) leave(); }, 15000));
+      });
+      timers.push(setTimeout(function () { if (!opened) leave(); }, 45000));
+      frame.src = go;
+      document.body.insertBefore(frame, wait);
+    })();
   </script>
 </body>
 </html>
